@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../hooks/useAuth";
 import { supabase } from "../../lib/supabase";
@@ -10,13 +10,59 @@ const formDefaults = {
   password: "",
 };
 
+type LoginMode = "login" | "register";
+
+type LoginState = {
+  status: "editing" | "submitting" | "success";
+  mode: LoginMode;
+  error: string | null;
+};
+
+type LoginEvent =
+  | { type: "SUBMIT" }
+  | { type: "SUCCESS" }
+  | { type: "FAIL"; error: string }
+  | { type: "TOGGLE_MODE" }
+  | { type: "EDITING" };
+
+const initialLoginState: LoginState = {
+  status: "editing",
+  mode: "login",
+  error: null,
+};
+
+const loginReducer = (state: LoginState, event: LoginEvent): LoginState => {
+  switch (event.type) {
+    case "SUBMIT":
+      if (state.status === "submitting") {
+        return state;
+      }
+      return { ...state, status: "submitting", error: null };
+    case "SUCCESS":
+      return { ...state, status: "success", error: null };
+    case "FAIL":
+      return { ...state, status: "editing", error: event.error };
+    case "TOGGLE_MODE":
+      return {
+        status: "editing",
+        mode: state.mode === "login" ? "register" : "login",
+        error: null,
+      };
+    case "EDITING":
+      if (!state.error) {
+        return state;
+      }
+      return { ...state, error: null };
+    default:
+      return state;
+  }
+};
+
 export default function LoginPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
   const [form, setForm] = useState(formDefaults);
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [loginState, dispatch] = useReducer(loginReducer, initialLoginState);
 
   useEffect(() => {
     if (!loading && user) {
@@ -26,10 +72,9 @@ export default function LoginPage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setSubmitting(true);
-    setError(null);
+    dispatch({ type: "SUBMIT" });
     try {
-      if (mode === "login") {
+      if (loginState.mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({
           email: form.email,
           password: form.password,
@@ -46,12 +91,14 @@ export default function LoginPage() {
           throw error;
         }
       }
+      dispatch({ type: "SUCCESS" });
     } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
+      dispatch({ type: "FAIL", error: (err as Error).message });
     }
   };
+
+  const isSubmitting = loginState.status === "submitting";
+  const isLogin = loginState.mode === "login";
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-linear-to-br from-indigo-100 via-white to-slate-100 px-4">
@@ -61,7 +108,7 @@ export default function LoginPage() {
             CipherChat
           </p>
           <h1 className="text-2xl font-semibold text-zinc-900">
-            {mode === "login" ? "Sign in" : "Create account"}
+            {isLogin ? "Sign in" : "Create account"}
           </h1>
           <p className="mt-2 text-sm text-zinc-500">
             Keys are generated automatically on your first login.
@@ -74,7 +121,10 @@ export default function LoginPage() {
               type="email"
               value={form.email}
               onChange={(event) =>
-                setForm((prev) => ({ ...prev, email: event.target.value }))
+                setForm((prev) => {
+                  dispatch({ type: "EDITING" });
+                  return { ...prev, email: event.target.value };
+                })
               }
               className="mt-1 w-full rounded-2xl border border-zinc-200 px-4 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               required
@@ -86,35 +136,34 @@ export default function LoginPage() {
               type="password"
               value={form.password}
               onChange={(event) =>
-                setForm((prev) => ({ ...prev, password: event.target.value }))
+                setForm((prev) => {
+                  dispatch({ type: "EDITING" });
+                  return { ...prev, password: event.target.value };
+                })
               }
               className="mt-1 w-full rounded-2xl border border-zinc-200 px-4 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               required
             />
           </label>
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {loginState.error && (
+            <p className="text-sm text-rose-600">{loginState.error}</p>
+          )}
           <button
             type="submit"
-            disabled={submitting}
+            disabled={isSubmitting}
             className="w-full rounded-2xl bg-indigo-600 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
           >
-            {submitting
-              ? "Processing..."
-              : mode === "login"
-              ? "Sign in"
-              : "Create account"}
+            {isSubmitting ? "Processing..." : isLogin ? "Sign in" : "Create account"}
           </button>
         </form>
         <p className="mt-4 text-center text-sm text-zinc-600">
-          {mode === "login" ? "New to CipherChat?" : "Already protected?"}{" "}
+          {isLogin ? "New to CipherChat?" : "Already protected?"}{" "}
           <button
             type="button"
-            onClick={() =>
-              setMode((prev) => (prev === "login" ? "register" : "login"))
-            }
+            onClick={() => dispatch({ type: "TOGGLE_MODE" })}
             className="font-semibold text-indigo-600"
           >
-            {mode === "login" ? "Create an account" : "Sign in"}
+            {isLogin ? "Create an account" : "Sign in"}
           </button>
         </p>
       </div>

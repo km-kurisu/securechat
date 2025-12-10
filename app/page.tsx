@@ -4,7 +4,6 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ChatSidebar } from "../components/ChatSidebar";
 import { ChatWindow } from "../components/ChatWindow";
-import { LoadingState } from "../components/LoadingState";
 import { useAuth } from "../hooks/useAuth";
 import { useChat } from "../hooks/useChat";
 
@@ -31,8 +30,8 @@ export default function Home() {
     }
   }, [loading, router, user]);
 
-  if (loading || !user || !privateKey || !publicKey) {
-    return <LoadingState />;
+  if ( loading || !user || !privateKey || !publicKey) {
+    return null;
   }
 
   return (

@@ -22,6 +22,8 @@ import {
 const parseTimestamp = (value?: string | null) =>
   value ? new Date(value) : null;
 
+const LAST_CHAT_KEY_PREFIX = "secure-chat-last-chat-";
+
 type MessageRow = {
   id: number;
   chat_id: string;
@@ -33,12 +35,6 @@ type MessageRow = {
   created_at?: string | null;
   type: string;
   file_metadata?: StoredMessage["fileMetadata"] | null;
-};
-
-type ProfileRow = {
-  id: string;
-  email: string | null;
-  public_key: string | null;
 };
 
 type UseChatArgs = {
@@ -66,6 +62,7 @@ export const useChat = ({
     null
   );
   const recipientKeyCache = useRef(new Map<string, CryptoKey>());
+  const selectedUserId = selectedUser?.uid ?? null;
 
   useEffect(() => {
     if (!currentUserId) {
@@ -73,6 +70,21 @@ export const useChat = ({
       recipientKeyCache.current.clear();
     }
   }, [currentUserId]);
+
+  const persistSelectedUserId = useCallback(
+    (uid: string | null) => {
+      if (typeof window === "undefined" || !currentUserId) {
+        return;
+      }
+      const storageKey = `${LAST_CHAT_KEY_PREFIX}${currentUserId}`;
+      if (uid) {
+        localStorage.setItem(storageKey, uid);
+      } else {
+        localStorage.removeItem(storageKey);
+      }
+    },
+    [currentUserId]
+  );
 
   const loadRecipientKey = useCallback(async (uid: string) => {
     if (recipientKeyCache.current.has(uid)) {
@@ -139,11 +151,28 @@ export const useChat = ({
   }, [currentUserId]);
 
   useEffect(() => {
-    if (!currentUserId || !privateKey || !selectedUser) {
+    if (typeof window === "undefined" || !currentUserId || !users.length) {
+      return;
+    }
+    const storageKey = `${LAST_CHAT_KEY_PREFIX}${currentUserId}`;
+    const savedId = localStorage.getItem(storageKey);
+    const preferredId = savedId ?? users[0]?.uid;
+    if (!preferredId || preferredId === selectedUserId) {
+      return;
+    }
+    const candidate = users.find((user) => user.uid === preferredId);
+    if (candidate) {
+      setSelectedUser(candidate);
+      persistSelectedUserId(candidate.uid);
+    }
+  }, [currentUserId, persistSelectedUserId, selectedUserId, users]);
+
+  useEffect(() => {
+    if (!currentUserId || !privateKey || !selectedUserId) {
       setMessages([]);
       return undefined;
     }
-    const chatId = buildChatId(currentUserId, selectedUser.uid);
+    const chatId = buildChatId(currentUserId, selectedUserId);
     let cancelled = false;
 
     const mapRowsToMessages = async (rows: MessageRow[]) => {
@@ -232,22 +261,22 @@ export const useChat = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [currentUserId, privateKey, selectedUser]);
+  }, [currentUserId, privateKey, selectedUserId]);
 
   const sendMessage = useCallback(
     async (content: string) => {
       if (!content.trim()) {
         return;
       }
-      if (!currentUserId || !selectedUser || !publicKey) {
+      if (!currentUserId || !selectedUserId || !publicKey) {
         throw new Error("Missing sender state");
       }
       setIsSending(true);
       try {
-        const chatId = buildChatId(currentUserId, selectedUser.uid);
+        const chatId = buildChatId(currentUserId, selectedUserId);
         const aesKey = await generateAESKey();
         const { ciphertext, iv } = await encryptWithAES(content, aesKey);
-        const recipientPublicKey = await loadRecipientKey(selectedUser.uid);
+        const recipientPublicKey = await loadRecipientKey(selectedUserId);
         const [senderWrapped, recipientWrapped] = await Promise.all([
           wrapAESKey(aesKey, publicKey),
           wrapAESKey(aesKey, recipientPublicKey),
@@ -255,13 +284,13 @@ export const useChat = ({
         const { error } = await supabase.from("messages").insert({
           chat_id: chatId,
           sender_id: currentUserId,
-          recipient_id: selectedUser.uid,
+          recipient_id: selectedUserId,
           ciphertext,
           iv,
           type: "text",
           wrapped_keys: {
             [currentUserId]: senderWrapped,
-            [selectedUser.uid]: recipientWrapped,
+            [selectedUserId]: recipientWrapped,
           },
         });
         if (error) {
@@ -271,17 +300,17 @@ export const useChat = ({
         setIsSending(false);
       }
     },
-    [currentUserId, loadRecipientKey, publicKey, selectedUser]
+    [currentUserId, loadRecipientKey, publicKey, selectedUserId]
   );
 
   const sendFile = useCallback(
     async ({ file }: SendFilePayload) => {
-      if (!currentUserId || !selectedUser || !publicKey) {
+      if (!currentUserId || !selectedUserId || !publicKey) {
         throw new Error("Missing sender state");
       }
       setUploading(true);
       try {
-        const chatId = buildChatId(currentUserId, selectedUser.uid);
+        const chatId = buildChatId(currentUserId, selectedUserId);
         const fileBuffer = await file.arrayBuffer();
         const aesKey = await generateAESKey();
         const { cipherBuffer, iv } = await encryptFileWithAES(
@@ -297,7 +326,7 @@ export const useChat = ({
         if (uploadError) {
           throw uploadError;
         }
-        const recipientPublicKey = await loadRecipientKey(selectedUser.uid);
+        const recipientPublicKey = await loadRecipientKey(selectedUserId);
         const [senderWrapped, recipientWrapped] = await Promise.all([
           wrapAESKey(aesKey, publicKey),
           wrapAESKey(aesKey, recipientPublicKey),
@@ -305,11 +334,11 @@ export const useChat = ({
         const { error } = await supabase.from("messages").insert({
           chat_id: chatId,
           sender_id: currentUserId,
-          recipient_id: selectedUser.uid,
+          recipient_id: selectedUserId,
           type: "file",
           wrapped_keys: {
             [currentUserId]: senderWrapped,
-            [selectedUser.uid]: recipientWrapped,
+            [selectedUserId]: recipientWrapped,
           },
           file_metadata: {
             storagePath,
@@ -326,7 +355,7 @@ export const useChat = ({
         setUploading(false);
       }
     },
-    [currentUserId, loadRecipientKey, publicKey, selectedUser]
+    [currentUserId, loadRecipientKey, publicKey, selectedUserId]
   );
 
   const downloadFile = useCallback(
@@ -393,9 +422,20 @@ export const useChat = ({
     ]
   );
 
+  const selectUser = useCallback(
+    (user: UserProfile) => {
+      if (user.uid === selectedUserId) {
+        return;
+      }
+      setSelectedUser(user);
+      persistSelectedUserId(user.uid);
+    },
+    [persistSelectedUserId, selectedUserId]
+  );
+
   return {
     ...state,
-    selectUser: setSelectedUser,
+    selectUser,
     sendMessage,
     sendFile,
     downloadFile,

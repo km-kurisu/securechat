@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { User } from "@supabase/supabase-js";
@@ -72,6 +73,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
   const [loading, setLoading] = useState(true);
   const [privateKey, setPrivateKey] = useState<CryptoKey | null>(null);
   const [publicKey, setPublicKey] = useState<CryptoKey | null>(null);
+  const hasCompletedInitialLoad = useRef(false);
 
   const bootstrapKeys = useCallback(async (currentUser: User) => {
     if (typeof window === "undefined") {
@@ -144,13 +146,14 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
       }
       if (isMounted) {
         setLoading(false);
+        hasCompletedInitialLoad.current = true;
       }
     };
 
     hydrateSession();
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      async (event, session) => {
         const nextUser = session?.user ?? null;
         setUser(nextUser);
         if (!nextUser) {
@@ -159,13 +162,20 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
           setLoading(false);
           return;
         }
-        setLoading(true);
+        const shouldShowLoader =
+          !hasCompletedInitialLoad.current || event === "SIGNED_IN";
+        if (shouldShowLoader) {
+          setLoading(true);
+        }
         try {
           await bootstrapKeys(nextUser);
         } catch (error) {
           console.error("Key bootstrap failed", error);
         } finally {
-          setLoading(false);
+          if (shouldShowLoader) {
+            setLoading(false);
+            hasCompletedInitialLoad.current = true;
+          }
         }
       }
     );

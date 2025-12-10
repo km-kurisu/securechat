@@ -37,7 +37,13 @@ npm run dev
 
 ### Deployment
 
-The project targets Vercel out of the box. Set the same environment variables inside Vercel, connect your repo, and deploy. Supabase SQL migrations and storage policies must be applied before production use.
+The project targets Vercel out of the box:
+
+1. Push this repo to GitHub and import it in Vercel.
+2. In **Project → Settings → Environment Variables**, add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_BUCKET` for every environment (Preview + Production) using the same values as `.env.local`.
+3. Set the build command to `npm run build` (default) and output directory `.next`.
+4. Before the first deploy, run the SQL and storage policies from `docs/SUPABASE_SETUP.md` inside your Supabase project—the app assumes those tables/policies exist.
+5. Trigger a deployment; once live, verify login + chat flows with two users.
 
 ### Security model
 
