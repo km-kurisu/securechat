@@ -1,36 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## CipherChat
 
-## Getting Started
+End-to-end encrypted one-to-one chat built with Next.js App Router, Supabase (Auth, Postgres, Realtime, Storage), and the WebCrypto API.
 
-First, run the development server:
+### Features
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- 🔐 Client-side RSA-OAEP (2048) key management with private keys persisted only in the browser
+- ⚡ Real-time Supabase Realtime listeners for chats and user presence
+- 💬 AES-GCM (256) encrypted messages & file attachments with per-message wrapped session keys
+- 📁 Client-side encrypted file uploads/downloads via Supabase Storage
+- ✅ Supabase Auth email/password onboarding with automatic key generation
+- 📜 Row-level security policies + Storage policies limit access to chat participants only
+
+### Prerequisites
+
+1. Create a Supabase project and enable Email/Password authentication.
+2. Run the SQL from `docs/SUPABASE_SETUP.md` to provision `profiles` and `messages` tables plus realtime policies.
+3. Create a Storage bucket (defaults to `attachments`) and copy its name into your environment variables.
+
+### Environment variables
+
+Duplicate `.env.local.example` into `.env.local` and fill in your Supabase config:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=...
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+SUPABASE_BUCKET=attachments
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev
+# visit http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Deployment
 
-## Learn More
+The project targets Vercel out of the box. Set the same environment variables inside Vercel, connect your repo, and deploy. Supabase SQL migrations and storage policies must be applied before production use.
 
-To learn more about Next.js, take a look at the following resources:
+### Security model
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- RSA key pairs are generated inside the browser with WebCrypto on the first authenticated session.
+- Public keys live in Supabase (`profiles` table), while private keys are exported (PKCS#8) and stored only in `localStorage`.
+- Every message/file gets a fresh AES-GCM key. The key is wrapped (RSA-OAEP) for both participants and stored alongside the message metadata (`messages.wrapped_keys`).
+- Attachments are encrypted locally before upload and decrypted only for authorized participants via Supabase Storage signed URLs.
