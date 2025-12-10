@@ -5,7 +5,7 @@ const rsaAlgorithm: RsaHashedKeyAlgorithm = {
   name: "RSA-OAEP",
   modulusLength: 2048,
   publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
-  hash: "SHA-256",
+  hash: { name: "SHA-256" },
 };
 
 const aesAlgorithm: AesKeyGenParams = {

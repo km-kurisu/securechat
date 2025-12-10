@@ -79,7 +79,7 @@ export const useChat = ({
       return recipientKeyCache.current.get(uid)!;
     }
     const { data, error } = await supabase
-      .from<ProfileRow>("profiles")
+      .from("profiles")
       .select("public_key")
       .eq("id", uid)
       .maybeSingle();
@@ -104,7 +104,7 @@ export const useChat = ({
 
     const fetchUsers = async () => {
       const { data, error } = await supabase
-        .from<ProfileRow>("profiles")
+        .from("profiles")
         .select("id,email,public_key")
         .neq("id", currentUserId);
       if (error) {
@@ -194,7 +194,7 @@ export const useChat = ({
     const hydrateMessages = async () => {
       setIsDecrypting(true);
       const { data, error } = await supabase
-        .from<MessageRow>("messages")
+        .from("messages")
         .select("*")
         .eq("chat_id", chatId)
         .order("created_at", { ascending: true });
